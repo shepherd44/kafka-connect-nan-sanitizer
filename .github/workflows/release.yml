@@ -1,0 +1,50 @@
+name: release
+
+# 태그 push (v*) 시 JAR 빌드 → GitHub Release 에 asset 첨부 + sha512 기록.
+# Strimzi KafkaConnect spec.build 의 `type: jar` artifact 가 이 release URL 을 pull 한다.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Build & test
+        run: mvn -B clean verify
+
+      - name: Compute sha512
+        id: sha
+        run: |
+          jar=$(ls target/kafka-connect-nan-sanitizer-*.jar)
+          echo "jar=$jar" >> "$GITHUB_OUTPUT"
+          sum=$(sha512sum "$jar" | awk '{print $1}')
+          echo "sha512=$sum" >> "$GITHUB_OUTPUT"
+          echo "### Artifact" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "file:   $(basename "$jar")" >> "$GITHUB_STEP_SUMMARY"
+          echo "sha512: $sum" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.sha.outputs.jar }}
+          body: |
+            Kafka Connect SMT — NaN/Infinity sanitizer.
+
+            **Artifact sha512** (Strimzi `spec.build` artifact 에 사용):
+            ```
+            ${{ steps.sha.outputs.sha512 }}
+            ```
